@@ -380,7 +380,7 @@ class FileSplitterUI:
                         source,
                         target,
                         output_callback=lambda log: self.output_queue.put(
-                            ("output", "["+log[0]+"] "+log[1]+"\n")
+                            ("output", "["+log[0]+"]\t"+log[1]+"\n")
                         ),
                     )
                 except Exception as error:
@@ -409,7 +409,7 @@ class FileSplitterUI:
                         source,
                         target,
                         output_callback=lambda log: self.output_queue.put(
-                            ("output", "["+log[0]+"] "+log[1]+"\n")
+                            ("output", "["+log[0]+"]\t"+log[1]+"\n")
                         ),
                     )
                 except Exception as error:

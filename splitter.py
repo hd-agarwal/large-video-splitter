@@ -5,15 +5,14 @@ import math
 import shutil
 
 from globals import APP_WORKING_DIR, DATA_STORAGE_SUB_PATH, INFO_FILE_NAME, METADATA_FILE_NAME, TEMP_DIRECTORY, MAX_FILE_SIZE_IN_BYTES, INFO, PROCESSING, ERROR
-from helper import check_directory_existence, check_file_existence, get_stream_file_name
+from helper import check_directory_existence, check_file_existence, get_stream_file_name, get_ffmpeg_cmd_starter, run_process_with_logs_callback
 
 logger = lambda args: print(args[1], args[2])
-
-# TODO: add logs
 
 def check_out_dir_correctness(out_dir):
     app_working_dir = out_dir / APP_WORKING_DIR
     if app_working_dir.exists():
+        logger([ERROR, "Target directory already contains some splitted file data"])
         raise Exception("Target directory already contains some splitted file data")
 
 def write_input_file_info(info_file, input_file):
@@ -22,12 +21,12 @@ def write_input_file_info(info_file, input_file):
         # TODO: also take user preferred name input
         'givenFileName': ''
     }
+    logger([INFO, "Writing file info: " + str(input_file_info)])
     json_str = json.dumps(input_file_info, indent=4)
     with open(str(info_file), "x") as f:
         f.write(json_str)
 
 def parse_streams_output(streams_str):
-    i = 0
     lines = streams_str.split('\n')
     output = {
         'audios': [],
@@ -89,18 +88,19 @@ def save_streams_info_in_metadata(streams, metadata_file):
     json_str = json.dumps(streams, indent=4)
     with open(str(metadata_file), "x") as f:
         f.write(json_str)
+    logger([INFO, "Saved streams information in metadata " + str(streams)])
 
 def split_streams(input_file, data_dir, temp_dir, streams_info):
-    # preparing command
-    cmd = [
-        "ffmpeg",
+    cmd = get_ffmpeg_cmd_starter()
+    cmd.extend([
         "-i", str(input_file)
-    ]
+    ])
 
     next_audio_num = 0
     for audio in streams_info['audios']:
         index = audio['index']
         audio_stream_file = temp_dir / str(get_stream_file_name(next_audio_num, 'audio')+".mka")
+        logger([INFO, "Audio stream: " + str(get_stream_file_name(next_audio_num, 'audio')+".mka")])
         cmd.extend([
             "-map", "0:"+str(index), "-c", "copy", str(audio_stream_file)
         ])
@@ -110,6 +110,7 @@ def split_streams(input_file, data_dir, temp_dir, streams_info):
     for video in streams_info['videos']:
         index = video['index']
         video_stream_file = temp_dir / str(get_stream_file_name(next_video_num, 'video')+".mkv")
+        logger([INFO, "Video stream: " + str(get_stream_file_name(next_video_num, 'video')+".mkv")])
         cmd.extend([
             "-map", "0:"+str(index), "-c", "copy", str(video_stream_file)
         ])
@@ -123,12 +124,14 @@ def split_streams(input_file, data_dir, temp_dir, streams_info):
         if codec_name == 'subrip':
             extension = '.srt'
         subtitle_file = data_dir / str(get_stream_file_name(next_subtitle_num, 'subtitle') + extension)
+        logger([INFO, "Subtitle stream: " + str(get_stream_file_name(next_subtitle_num, 'subtitle')+extension)])
         cmd.extend([
             "-map", "0:"+str(index), "-c", "copy", str(subtitle_file)
         ])
         next_subtitle_num = next_subtitle_num + 1
-
-    subprocess.run(cmd, check=True)
+    logger([INFO, "Splitting audio, video and subtitles"])
+    logger([INFO, " ".join(cmd)])
+    run_process_with_logs_callback(cmd, logger)
 
 def get_size_in_bytes(file_path):
     cmd = [
@@ -166,8 +169,8 @@ def segment_file_using_ffmpeg(input_file, destination_dir, segment_duration_in_s
     if codec_type == 'video':
         id = 'v'
     segments_file = destination_dir / "segments.txt"
-    cmd = [
-        "ffmpeg",
+    cmd = get_ffmpeg_cmd_starter()
+    cmd.extend([
         "-i", str(input_file),
         "-c:" + id, "copy",
         "-f", "segment",
@@ -176,9 +179,9 @@ def segment_file_using_ffmpeg(input_file, destination_dir, segment_duration_in_s
         "-segment_list", str(segments_file),
         "-segment_list_type", "ffconcat",
         str(destination_dir) + "/part_%4d.mk" + id
-    ]
-    # print(cmd)
-    subprocess.run(cmd, check=True)
+    ])
+    logger([INFO, "\t" + " ".join(cmd)])
+    run_process_with_logs_callback(cmd, logger)
 
 def segment_audio_files(temp_dir, data_dir, audio_streams):
     idx = 0
@@ -188,11 +191,16 @@ def segment_audio_files(temp_dir, data_dir, audio_streams):
         audio_file_size = get_size_in_bytes(audio_file)
         audio_file_duration = get_duration_in_seconds(audio_file)
         segment_size_seconds = calculate_segment_length_in_seconds(audio_file_size, audio_file_duration)
-        # print("audio file",idx,"size",audio_file_size,"duration",audio_file_duration,"segment_size",segment_size_seconds)
+        logger([INFO, "Audio stream: " + str(idx)])
+        logger([INFO, "\tFile sie: " + str(audio_file_size) + " Bytes"])
+        logger([INFO, "\tFile duration: " + str(audio_file_duration) + " Seconds"])
+        logger([INFO, "\tSegment size calculated: " + str(segment_size_seconds) + " seconds"])
         destination_for_segments = data_dir / get_stream_file_name(idx, 'audio')
         destination_for_segments.mkdir(parents=True, exist_ok=True)
-        print("Splitting Audio track",idx)
+        logger([INFO, "\tCreated segments directory: " + str(destination_for_segments)])
+        logger([INFO, "\tSegmenting file:"])
         segment_file_using_ffmpeg(audio_file, destination_for_segments, segment_size_seconds, 'audio')
+        logger([INFO, "\tSegmentation successful for audio stream: " + str(idx)])
         idx = idx + 1
 
 def segment_video_files(temp_dir, data_dir, video_streams):
@@ -203,11 +211,16 @@ def segment_video_files(temp_dir, data_dir, video_streams):
         video_file_size = get_size_in_bytes(video_file)
         video_file_duration = get_duration_in_seconds(video_file)
         segment_size_seconds = calculate_segment_length_in_seconds(video_file_size, video_file_duration)
-        # print("video file",idx,"size",video_file_size,"duration",video_file_duration,"segment_size",segment_size_seconds)
+        logger([INFO, "Video stream: " + str(idx)])
+        logger([INFO, "\tFile sie: " + str(video_file_size) + " Bytes"])
+        logger([INFO, "\tFile duration: " + str(video_file_duration) + " Seconds"])
+        logger([INFO, "\tSegment size calculated: " + str(segment_size_seconds) + " seconds"])
         destination_for_segments = data_dir / get_stream_file_name(idx, 'video')
         destination_for_segments.mkdir(parents=True, exist_ok=True)
-        print("Splitting Video track",idx)
+        logger([INFO, "\tCreated segments directory: " + str(destination_for_segments)])
+        logger([INFO, "\tSegmenting file:"])
         segment_file_using_ffmpeg(video_file, destination_for_segments, segment_size_seconds, 'video')
+        logger([INFO, "\tSegmentation successful for video stream: " + str(idx)])
         idx = idx + 1
 
 def segment_audio_and_video_files(temp_dir, data_dir, streams_info):
@@ -220,43 +233,54 @@ def main(split_source, split_target, output_callback = None):
         logger = output_callback
     logger([INFO, "Received file to split: " + split_source])
     logger([INFO, "Received destination directory: " + split_target])
-    logger([INFO, "Checking file and folder status"])
+    logger([INFO, "Checking input file and folder sanity"])
     # Create input file and target directory
     input_file = Path(split_source)
     target_working_directory = Path(split_target)
 
     # sanitization of input and output sources
-    check_file_existence(input_file)
-    check_directory_existence(target_working_directory)
+    check_file_existence(input_file, logger)
+    check_directory_existence(target_working_directory, logger)
     check_out_dir_correctness(target_working_directory)
 
-    # making data directory
+    # making working directory
     app_working_dir = target_working_directory / APP_WORKING_DIR
+    logger([INFO, "Created working directory " + str(app_working_dir)])
 
     # collecting file info in info.json
     info_file = app_working_dir / INFO_FILE_NAME
     info_file.parent.mkdir(parents=True, exist_ok=True)
+    logger([INFO, "Created info file " + str(info_file)])
     write_input_file_info(info_file, input_file)
 
     # getting the streams of the input file and saving them in metadata file
+    logger([INFO, "Collecting streams info"])
     streams_info = get_streams(input_file)
+    logger([INFO, str(streams_info)])
     metadata_file = app_working_dir / METADATA_FILE_NAME
     metadata_file.parent.mkdir(parents=True, exist_ok=True)
+    logger([INFO, "Created metadata file " + str(metadata_file)])
     save_streams_info_in_metadata(streams_info, metadata_file)
 
     # making the data directory
     data_dir = app_working_dir / DATA_STORAGE_SUB_PATH
     data_dir.mkdir(parents=True, exist_ok=True)
+    logger([INFO, "Created data directory " + str(data_dir)])
     
     # making the .temp directory to temporarily store the audio and video streams
     temp_dir = app_working_dir / TEMP_DIRECTORY
     temp_dir.mkdir(parents=True, exist_ok=True)
+    logger([INFO, "Created temporary directory " + str(temp_dir)])
 
     # storing the streams at respective locations
     split_streams(input_file, data_dir, temp_dir, streams_info)
 
     # splitting into segments
+    logger([INFO, "Segmenting large audio and video files"])
     segment_audio_and_video_files(temp_dir, data_dir, streams_info)
+    logger([INFO, "Segmentation of audio and video complete"])
 
     # cleaning up the .temp folder
+    logger([INFO, "Cleaning up temp directory: " + str(temp_dir)])
     shutil.rmtree(temp_dir)
+    logger([INFO, "Completed build file available at: " + str(app_working_dir)])
