@@ -100,17 +100,18 @@ def split_streams(input_file, data_dir, temp_dir, streams_info):
     next_audio_num = 0
     for audio in streams_info['audios']:
         index = audio['index']
-        # audio_stream_file = temp_dir / str("audio"+str(next_audio_num).zfill(3)+".mka")
+        audio_stream_file = temp_dir / str(get_stream_file_name(next_audio_num, 'audio')+".mka")
         cmd.extend([
-            "-map", "0:"+str(index), "-c", "copy", str(temp_dir)+"/audio"+str(next_audio_num).zfill(3)+".mka"
+            "-map", "0:"+str(index), "-c", "copy", str(audio_stream_file)
         ])
         next_audio_num = next_audio_num + 1
 
     next_video_num = 0
     for video in streams_info['videos']:
         index = video['index']
+        video_stream_file = temp_dir / str(get_stream_file_name(next_video_num, 'video')+".mkv")
         cmd.extend([
-            "-map", "0:"+str(index), "-c", "copy", str(temp_dir)+"/video"+str(next_video_num).zfill(3)+".mkv"
+            "-map", "0:"+str(index), "-c", "copy", str(video_stream_file)
         ])
         next_video_num = next_video_num + 1
 
@@ -121,8 +122,9 @@ def split_streams(input_file, data_dir, temp_dir, streams_info):
         extension = '.ass'
         if codec_name == 'subrip':
             extension = '.srt'
+        subtitle_file = data_dir / str(get_stream_file_name(next_subtitle_num, 'subtitle') + extension)
         cmd.extend([
-            "-map", "0:"+str(index), "-c", "copy", str(data_dir) + "/subtitle" + str(next_subtitle_num).zfill(3) + extension
+            "-map", "0:"+str(index), "-c", "copy", str(subtitle_file)
         ])
         next_subtitle_num = next_subtitle_num + 1
 
