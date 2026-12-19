@@ -1,5 +1,13 @@
+import queue
+import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
+from tkinter.scrolledtext import ScrolledText
+
+import splitter
+import merger
+
+from globals import APP_WORKING_DIR
 
 
 BACKGROUND = "#F3F6FB"
@@ -25,10 +33,13 @@ class FileSplitterUI:
             "join_source": tk.StringVar(),
             "join_target": tk.StringVar(),
         }
+        self.output_queue = queue.Queue()
+        self.running = False
 
         self._configure_styles()
         self._build_layout()
         self._show_mode()
+        self._poll_output()
         self.window.update_idletasks()
         minimum_height = max(620, self.window.winfo_reqheight() + 12)
         self.window.minsize(760, minimum_height)
@@ -160,6 +171,37 @@ class FileSplitterUI:
         )
         self.action_button.pack(side="right")
 
+        output_panel = tk.Frame(
+            container,
+            bg=SURFACE,
+            highlightbackground=BORDER,
+            highlightthickness=1,
+            padx=14,
+            pady=12,
+        )
+        output_panel.pack(fill="both", expand=True, pady=(16, 0))
+        tk.Label(
+            output_panel,
+            text="PROCESS OUTPUT",
+            font=("TkDefaultFont", 9, "bold"),
+            fg=MUTED,
+            bg=SURFACE,
+        ).pack(anchor="w", pady=(0, 8))
+        self.output_console = ScrolledText(
+            output_panel,
+            height=8,
+            wrap="word",
+            state="disabled",
+            font=("TkFixedFont", 9),
+            bg="#111827",
+            fg="#D7E0EE",
+            insertbackground="#FFFFFF",
+            relief="flat",
+            padx=10,
+            pady=8,
+        )
+        self.output_console.pack(fill="both", expand=True)
+
         for path in self.paths.values():
             path.trace_add("write", self._update_action_state)
 
@@ -269,7 +311,7 @@ class FileSplitterUI:
             self.form_description.configure(
                 text="Select the folder containing the split files and where to save the result."
             )
-            self.source_row.label.configure(text="Folder containing split files")
+            self.source_row.label.configure(text="Folder containing split files (the "+APP_WORKING_DIR+" folder)")
             self.source_row.entry.configure(
                 textvariable=self.paths["join_source"]
             )
@@ -308,20 +350,103 @@ class FileSplitterUI:
         source = self.paths[f"{prefix}_source"].get().strip()
         target = self.paths[f"{prefix}_target"].get().strip()
         ready = bool(source and target)
-        self.action_button.configure(state="normal" if ready else "disabled")
-        if ready:
+        self.action_button.configure(
+            state="normal" if ready and not self.running else "disabled"
+        )
+        if self.running:
+            self.status.configure(text="Working... output is shown below.")
+        elif ready:
             self.status.configure(text="Ready when you are.")
         else:
             self.status.configure(text="Select a source and destination to continue.")
 
     def _on_action(self):
-        messagebox.showinfo(
-            "UI ready",
-            "The interface is ready. Connect the file-processing method to this action.",
-            parent=self.window,
-        )
-        
+        if not self.running and self.mode.get() == "split":
+            source = self.paths["split_source"].get().strip()
+            target = self.paths["split_target"].get().strip()
+            if not source or not target:
+                return
 
+            self.running = True
+            self.output_console.configure(state="normal")
+            self.output_console.delete("1.0", "end")
+            self.output_console.configure(state="disabled")
+            self._append_output("Starting split operation...\n")
+            self._update_action_state()
+
+            def run_split():
+                try:
+                    splitter.main(
+                        source,
+                        target,
+                        output_callback=lambda log: self.output_queue.put(
+                            ("output", "["+log[0]+"] "+log[1]+"\n")
+                        ),
+                    )
+                except Exception as error:
+                    self.output_queue.put(("error", error))
+                else:
+                    self.output_queue.put(("finished", None))
+
+            threading.Thread(target=run_split, daemon=True).start()
+        elif not self.running and self.mode.get() == "join":
+            # TODO: fix this block
+            source = self.paths["join_source"].get().strip()
+            target = self.paths["join_target"].get().strip()
+            if not source or not target:
+                return
+
+            self.running = True
+            self.output_console.configure(state="normal")
+            self.output_console.delete("1.0", "end")
+            self.output_console.configure(state="disabled")
+            self._append_output("Starting merge operation...\n")
+            self._update_action_state()
+
+            def run_merge():
+                try:
+                    merger.main(
+                        source,
+                        target,
+                        output_callback=lambda log: self.output_queue.put(
+                            ("output", "["+log[0]+"] "+log[1]+"\n")
+                        ),
+                    )
+                except Exception as error:
+                    self.output_queue.put(("error", error))
+                else:
+                    self.output_queue.put(("finished", None))
+
+            threading.Thread(target=run_merge, daemon=True).start()
+            
+    def _append_output(self, text):
+        self.output_console.configure(state="normal")
+        self.output_console.insert("end", text)
+        self.output_console.see("end")
+        self.output_console.configure(state="disabled")
+
+    def _poll_output(self):
+        try:
+            while True:
+                event, payload = self.output_queue.get_nowait()
+                if event == "output":
+                    self._append_output(payload)
+                elif event == "finished":
+                    self._append_output("\nOperation completed successfully.\n")
+                    self.running = False
+                    self._update_action_state()
+                elif event == "error":
+                    self._append_output(f"\nOperation failed: {payload}\n")
+                    self.running = False
+                    self._update_action_state()
+                    messagebox.showerror(
+                        "Operation failed",
+                        str(payload),
+                        parent=self.window,
+                    )
+        except queue.Empty:
+            pass
+        self.window.after(75, self._poll_output)
 
 def main():
     window = tk.Tk()
