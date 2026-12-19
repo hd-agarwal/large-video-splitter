@@ -1,0 +1,11 @@
+APP_WORKING_DIR = '.files-splitter-info'
+DATA_STORAGE_SUB_PATH = 'data'
+INFO_FILE_NAME = 'info.json'
+METADATA_FILE_NAME = 'metadata.json'
+TEMP_DIRECTORY = '.temp'
+INFO = 'INFO'
+PROCESSING = 'PROCESSING'
+ERROR = 'ERROR'
+
+# 25 MB
+MAX_FILE_SIZE_IN_BYTES = 25 * 1000 * 1000
