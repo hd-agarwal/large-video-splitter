@@ -137,7 +137,7 @@ def get_size_in_bytes(file_path):
     cmd = [
         "ffprobe",
         "-v", "error",
-        "-show_entries", "stream_tags=NUMBER_OF_BYTES",
+        "-show_entries", "format=size",
         "-of", "default=nokey=1:noprint_wrappers=1",
         str(file_path)
     ]
